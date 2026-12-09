@@ -8,7 +8,7 @@ Private, stateless document processing for the employee onboarding system.
 - JPEG/PNG documents: fit to A4, direct image embedding, conservative 2000 pixel / quality 90 candidate, preserve the baseline if smaller or already under 250 KB.
 - Existing PDFs: structural validation and exact-byte passthrough; no destructive PDF rewriting.
 
-The image input limit is 5 MiB and 30 megapixels. Existing PDFs must be unencrypted, structurally readable and contain 1–100 pages. These are initial operational limits, not final production policy. Image-to-PDF conversion necessarily adds container overhead. Output size can exceed the incoming file when required to preserve format or quality. JPEG embedding removes common metadata segments; ICC color profiles and existing PDF metadata may remain. This is not a redaction service. Structural checks are not malware scanning or guarantees of readability.
+The image input limit is 5 MiB and 30 megapixels, with a maximum side of 12000 pixels. Existing PDFs must be unencrypted, structurally readable and contain 1–100 pages. These are initial operational limits, not final production policy. Image-to-PDF conversion necessarily adds container overhead. Output size can exceed the incoming file when required to preserve format or quality. JPEG embedding removes common metadata segments; ICC color profiles and existing PDF metadata may remain. This is not a redaction service. Structural checks are not malware scanning or guarantees of readability.
 
 ## Local setup
 
@@ -37,7 +37,7 @@ POST /v1/process/document accepts image/jpeg, image/png or application/pdf.
 
 POST requests use Authorization: Bearer <token>, a matching Content-Type, and the raw binary body (not multipart or base64). Responses contain raw JPEG or PDF bytes, Content-Type, X-Input-Bytes, X-Output-Bytes, X-Image-Width and X-Image-Height (0 for existing PDFs). The service does not receive employee IDs or storage credentials.
 
-Expected errors: 400 invalid/empty request, 401 unauthorized, 404 unknown operation, 413 oversized request, 415 unsupported or mismatched media type, 422 invalid file, 503 busy. Do not retry invalid input. Limit retries on transient failures and apply request deadlines. Never log document bodies, bearer credentials or signed storage URLs.
+Expected errors: 400 invalid/empty request, 401 unauthorized, 404 unknown operation, 408 upload timeout, 413 oversized request, 415 unsupported or mismatched media type, 422 invalid file, 503 busy. Request body reading is limited to 15 seconds; output is capped at 10 MiB. Native processing is not forcibly interrupted by this body timeout. Do not retry invalid input. Limit retries on transient failures and apply request deadlines. Never log document bodies, bearer credentials or signed storage URLs.
 
 ## Deployment candidate
 

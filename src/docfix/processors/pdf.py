@@ -1,5 +1,6 @@
 """Validate existing PDFs conservatively and preserve their exact bytes."""
 from io import BytesIO
+from math import isfinite
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 from .selfie import MAX_INPUT_BYTES, ProcessedFile
@@ -19,10 +20,11 @@ def process_pdf(data: bytes) -> ProcessedFile:
         if not 1 <= count <= MAX_PAGES:
             raise ValueError("Invalid PDF page count")
         for page in reader.pages:
-            if page.mediabox.width <= 0 or page.mediabox.height <= 0:
+            dimensions = (float(page.mediabox.width), float(page.mediabox.height))
+            if any(not isfinite(value) or not 0 < value <= 14400 for value in dimensions):
                 raise ValueError("Invalid PDF page dimensions")
     except (PdfReadError, OSError, TypeError, KeyError, RecursionError,
-            OverflowError, IndexError) as exc:
+            OverflowError, IndexError, ArithmeticError) as exc:
         raise ValueError("Invalid PDF structure") from exc
     # No rewriting: preserves signatures, annotations, forms and page contents.
     # Structural checks do not guarantee that the file is harmless or readable.

@@ -77,3 +77,50 @@ def test_invalid_image(client):
     response = client.post("/v1/process/selfie", content=b"\xff\xd8\xffbad",
                            headers={**AUTH, "Content-Type": "image/jpeg"})
     assert response.status_code == 422
+
+
+def test_content_length_mismatch(client):
+    response = client.post("/v1/process/selfie", content=image_bytes(),
+                           headers={**AUTH, "Content-Type": "image/jpeg",
+                                    "Content-Length": "1"})
+    assert response.status_code == 400
+
+
+def test_output_limit(client, monkeypatch):
+    import docfix.api as api
+    monkeypatch.setattr(api, "MAX_OUTPUT_BYTES", 1)
+    response = client.post("/v1/process/selfie", content=image_bytes(),
+                           headers={**AUTH, "Content-Type": "image/jpeg"})
+    assert response.status_code == 422
+
+
+def test_busy(client, monkeypatch):
+    import asyncio
+    import threading
+    import docfix.api as api
+    from concurrent.futures import ThreadPoolExecutor
+
+    started = threading.Event()
+    release = threading.Event()
+    original = api.process_selfie
+
+    def slow_processor(data):
+        started.set()
+        if not release.wait(5):
+            raise RuntimeError("Test timed out")
+        return original(data)
+
+    monkeypatch.setattr(api, "process_selfie", slow_processor)
+    def request():
+        return client.post("/v1/process/selfie", content=image_bytes(),
+                           headers={**AUTH, "Content-Type": "image/jpeg"})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(request)
+        try:
+            assert started.wait(5)
+            second = pool.submit(request).result(timeout=5)
+            assert second.status_code == 503
+        finally:
+            release.set()
+        assert first.result(timeout=5).status_code == 200

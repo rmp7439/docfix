@@ -15,6 +15,8 @@ SIGNATURES = {
     "image/png": b"\x89PNG\r\n\x1a\n",
     "application/pdf": b"%PDF-",
 }
+BODY_TIMEOUT_SECONDS = 15
+MAX_OUTPUT_BYTES = 10 * 1024 * 1024
 NO_STORE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 
 
@@ -66,10 +68,16 @@ def create_app(token: str | None = None, concurrency: int = 1) -> FastAPI:
 
         async with slots:
             body = bytearray()
-            async for chunk in request.stream():
-                if len(chunk) > MAX_INPUT_BYTES - len(body):
-                    raise HTTPException(413, "Input exceeds 5 MiB")
-                body.extend(chunk)
+            try:
+                async with asyncio.timeout(BODY_TIMEOUT_SECONDS):
+                    async for chunk in request.stream():
+                        if len(chunk) > MAX_INPUT_BYTES - len(body):
+                            raise HTTPException(413, "Input exceeds 5 MiB")
+                        body.extend(chunk)
+            except TimeoutError:
+                raise HTTPException(408, "Upload timed out") from None
+            if declared is not None and len(body) != length:
+                raise HTTPException(400, "Content length mismatch")
             if not body:
                 raise HTTPException(400, "Empty request")
             if not body.startswith(SIGNATURES[media_type]):
@@ -84,6 +92,8 @@ def create_app(token: str | None = None, concurrency: int = 1) -> FastAPI:
             except Exception:
                 # Do not expose parser exceptions or uploaded content.
                 raise HTTPException(500, "Processing failed") from None
+            if result.size > MAX_OUTPUT_BYTES:
+                raise HTTPException(422, "Processed output exceeds limit")
             return Response(result.data, media_type=result.mime_type, headers={
                 **NO_STORE,
                 "X-Input-Bytes": str(len(body)),

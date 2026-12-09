@@ -25,21 +25,3 @@ jobs:
           docker pull zricethezav/gitleaks:v8.24.2
           docker run --rm --network none -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.24.2 git --redact=100 --no-banner --log-opts="--all" /repo
           docker run --rm --network none -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.24.2 dir --redact=100 --no-banner /repo
-      - name: Private release review preview of already-tracked synthetic images
-        if: github.event_name == 'push' && github.ref == 'refs/heads/development/public-release'
-        run: |
-          python - <<'PY'
-          from PIL import Image, ImageDraw
-          from pathlib import Path
-          from io import BytesIO
-          from base64 import b64encode
-          files = sorted(Path('samples/synthetic').rglob('*.jpg'))
-          for index, path in enumerate(files):
-              with Image.open(path) as image:
-                  image.thumbnail((900,900))
-                  out=BytesIO()
-                  image.save(out,'JPEG',quality=78)
-              data=b64encode(out.getvalue()).decode()
-              for start in range(0,len(data),3000):
-                  print(f'PREVIEW_{index}_{start//3000:04d} '+data[start:start+3000])
-          PY

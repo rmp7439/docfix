@@ -13,7 +13,7 @@ docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
   --entrypoint /bin/sh -e HOME=/tmp \
   -v "$root:/src:ro" -v "$work/function:/out" "$image" -ec '
     mkdir /tmp/docfix-build
-    cp /src/pyproject.toml /src/README.md /src/constraints-runtime.txt /tmp/docfix-build/
+    cp /src/pyproject.toml /src/README.md /src/LICENSE /src/constraints-runtime.txt /tmp/docfix-build/
     cp -R /src/src /tmp/docfix-build/src
     cd /tmp/docfix-build
     python -m pip install --no-cache-dir -c constraints-runtime.txt --target /out .

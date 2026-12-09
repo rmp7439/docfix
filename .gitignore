@@ -36,3 +36,11 @@ Thumbs.db
 
 a.txt
 .aws-build/
+
+# Local credential exports and private keys
+*accessKeys.csv
+*.pem
+*.key
+*.p12
+*.pfx
+*.kdbx

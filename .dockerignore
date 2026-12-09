@@ -8,3 +8,5 @@
 **/*.pyc
 
 !constraints-runtime.txt
+
+!LICENSE

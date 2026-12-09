@@ -6,18 +6,16 @@ from reportlab.pdfgen import canvas
 from reportlab.lib.pagesizes import A4
 from reportlab import rl_config
 import csv
+import argparse
 
 ROOT = Path(__file__).resolve().parents[1]
 
-INPUT_DIR = ROOT / "samples" / "private"
 OUTPUT_DIR = ROOT / "outputs" / "experiment_04_05"
 
-OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 rl_config.useA85 = 0
 
-SELFIE_PATH = INPUT_DIR / "9460.jpg"
-DOCUMENT_PATH = INPUT_DIR / "9461.jpg"
+
 
 QUALITIES = [90, 85, 80, 75]
 
@@ -85,10 +83,10 @@ def create_result(
     }
 
 
-def test_selfie():
+def test_selfie(selfie_path):
     results = []
 
-    with Image.open(SELFIE_PATH) as original:
+    with Image.open(selfie_path) as original:
         image = ImageOps.exif_transpose(original)
         image = image.convert("RGB")
 
@@ -158,19 +156,19 @@ def test_selfie():
     return results
 
 
-def test_document():
+def test_document(document_path):
     results = []
 
     # Direct embedding of the original JPEG.
     baseline_path = OUTPUT_DIR / "document_baseline.pdf"
 
     # Normalize orientation without changing the source.
-    with Image.open(DOCUMENT_PATH) as original:
+    with Image.open(document_path) as original:
         orientation = original.getexif().get(274, 1)
 
     if orientation == 1:
         embed_jpeg_in_pdf(
-            DOCUMENT_PATH,
+            document_path,
             baseline_path
         )
     else:
@@ -178,7 +176,7 @@ def test_document():
         # reference image in this experimental pipeline.
         reference_path = OUTPUT_DIR / "document_reference.jpg"
 
-        with Image.open(DOCUMENT_PATH) as original:
+        with Image.open(document_path) as original:
             reference = ImageOps.exif_transpose(original)
             reference.convert("RGB").save(
                 reference_path,
@@ -215,7 +213,7 @@ def test_document():
                 f"document_{profile}_q{quality}.pdf"
             )
 
-            with Image.open(DOCUMENT_PATH) as original:
+            with Image.open(document_path) as original:
                 image = ImageOps.exif_transpose(original)
                 image = image.convert("RGB")
 
@@ -256,7 +254,13 @@ def test_document():
 
 
 def main():
-    for path in [SELFIE_PATH, DOCUMENT_PATH]:
+    parser = argparse.ArgumentParser(description="Benchmark explicitly supplied, authorized local samples.")
+    parser.add_argument("--selfie", type=Path, required=True)
+    parser.add_argument("--document", type=Path, required=True)
+    args = parser.parse_args()
+    selfie_path, document_path = args.selfie, args.document
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    for path in [selfie_path, document_path]:
         if not path.is_file():
             raise SystemExit(f"Missing sample: {path}")
 
@@ -267,7 +271,7 @@ def main():
                 f"{path.stat().st_size / 1000:.2f} KB"
             )
 
-    results = test_selfie() + test_document()
+    results = test_selfie(selfie_path) + test_document(document_path)
 
     for result in results:
         print(

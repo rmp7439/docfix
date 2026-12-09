@@ -43,6 +43,7 @@ jobs:
       - name: Build and verify AWS Lambda package
         run: bash deploy/build-lambda.sh
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
           name: docfix-lambda-linux-amd64
           path: .aws-build/function.zip

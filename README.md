@@ -1,52 +1,97 @@
 # DocFix
 
-Private, stateless document processing for the employee onboarding system.
+A privacy-conscious, stateless Python document-processing engine for reducing image storage overhead while retaining useful document quality. Supports authenticated HTTP and IAM-invoked AWS Lambda transports.
 
-## Supported operations
+## What it does
 
-- JPEG/PNG selfies: orientation correction, square crop, no upscaling, maximum 1024 pixels, JPEG quality 90; already compliant square JPEGs may be preserved when savings are marginal.
-- JPEG/PNG documents: fit to A4, direct image embedding, conservative 2000 pixel / quality 90 candidate, preserve the baseline if savings are under 5% or already under 250 KB.
-- Existing PDFs: structural validation and exact-byte passthrough; no destructive PDF rewriting.
+| Input | Output | Policy |
+|---|---|---|
+| JPEG / PNG portrait | JPEG | Centered square crop, orientation correction, maximum 1024 px, quality 90; no upscaling |
+| JPEG / PNG document | Single A4 PDF | Direct JPEG embedding; 2000 px target, quality 90, conservative baseline fallback |
+| Existing PDF | Original PDF | Structural checks and exact-byte preservation; no PDF compression |
 
-The image input limit is 5 MiB and 30 megapixels, with a maximum side of 12000 pixels. Existing PDFs must be unencrypted, structurally readable and contain 1–100 pages. These are initial operational limits, not final production policy. Image-to-PDF conversion necessarily adds container overhead. Output size can exceed the incoming file when required to preserve format or quality. JPEG embedding removes common metadata segments; ICC color profiles and existing PDF metadata may remain. This is not a redaction service. Structural checks are not malware scanning or guarantees of readability.
+Small documents (baseline at most 250,000 bytes) and candidates saving less than 5% retain the baseline. The document dimension target is soft when preserving quality. A PDF container can increase the size of a small input image.
 
-## Local setup
+## Architecture
 
-Python 3.13:
+```mermaid
+flowchart LR
+    C[Trusted caller] --> H[Authenticated HTTP]
+    H --> P[In-memory processors]
+    C --> S[Private temporary S3]
+    C -->|IAM Invoke: metadata| L[AWS Lambda]
+    S --> L
+    L --> P
+    P -->|JPEG or PDF| H
+    P -->|Processed bytes| L
+    L --> S
+    S -->|Verified output and cleanup| C
+```
 
-```powershell
+The core has no application database or permanent document storage dependency. The Lambda adapter uses opaque job IDs, bounded byte counts, SHA-256 integrity checks and private encrypted staging. The caller retrieves the result and attempts cleanup of both temporary objects; lifecycle expiration is a backup, not an immediate deletion guarantee.
+
+## Quick start
+
+Use Python 3.13 in a virtual environment.
+
+```sh
 python -m pip install -c constraints-runtime.txt -e ".[dev]"
 python -m pytest -q
 python benchmarks/processor_benchmark.py
 ```
 
-Generate a random development token, set it in the current shell, and run the API:
+Use the Python API directly:
+
+```python
+from pathlib import Path
+from docfix.processors.document import process_document
+
+result = process_document(Path("example.jpg").read_bytes())
+Path("example.pdf").write_bytes(result.data)
+print(result.size, result.mime_type)
+```
+
+Or start a local authenticated HTTP service (PowerShell):
 
 ```powershell
 $env:DOCFIX_API_TOKEN = python -c "import secrets; print(secrets.token_urlsafe(48))"
 python -m uvicorn docfix.api:create_app --factory --host 127.0.0.1 --port 8080 --no-access-log
 ```
 
-Never commit tokens. Use a managed secret and HTTPS in deployment.
+Never commit credentials. Use HTTPS and a managed secret for remote access.
 
-## API contract
+## HTTP API
 
-GET /health returns a simple readiness response.
-POST /v1/process/selfie accepts image/jpeg or image/png.
-POST /v1/process/document accepts image/jpeg, image/png or application/pdf.
+| Method and path | Request |
+|---|---|
+| GET /health | Readiness check |
+| POST /v1/process/selfie | JPEG or PNG bytes |
+| POST /v1/process/document | JPEG, PNG or PDF bytes |
 
-POST requests use Authorization: Bearer <token>, a matching Content-Type, and the raw binary body (not multipart or base64). Responses contain raw JPEG or PDF bytes, Content-Type, X-Input-Bytes, X-Output-Bytes, X-Image-Width and X-Image-Height (0 for existing PDFs). The service does not receive employee IDs or storage credentials.
+POST requires Authorization: Bearer plus the configured token, a matching Content-Type, and a raw binary body (not multipart or base64). Responses contain raw bytes, Content-Type, X-Input-Bytes, X-Output-Bytes, X-Image-Width and X-Image-Height (zero for PDF passthrough).
 
-Expected errors: 400 invalid/empty request, 401 unauthorized, 404 unknown operation, 408 upload timeout, 413 oversized request, 415 unsupported or mismatched media type, 422 invalid file, 503 busy. Request body reading is limited to 15 seconds; output is capped at 10 MiB. Native processing is not forcibly interrupted by this body timeout. Do not retry invalid input. Limit retries on transient failures and apply request deadlines. Never log document bodies, bearer credentials or signed storage URLs.
+The service rejects unsupported media, invalid files, oversized requests, and busy requests. The upload deadline is 15 seconds; native processing is not forcibly interrupted by that deadline. Configure platform deadlines and bounded concurrency.
 
-## Deployment candidate
+## Deployment
 
-The Dockerfile targets Cloud Run or another compatible container host. Start with one worker and service concurrency 1; benchmark memory, cold starts and latency before selecting limits. Configure an authenticated HTTPS service, bounded scaling, request timeouts and a managed secret. Do not expose a public compression endpoint. AWS Lambda would require a separate binary transport adapter and payload-limit evaluation. No cloud resources are provisioned by this repository.
+- [AWS Lambda transport and SAM template](docs/aws-lambda.md): private S3 staging and IAM invocation, no public Function URL.
+- [Integration contract](docs/integration.md): caller validation, cleanup, failure handling and rollback.
+- Docker: build with `docker build -t docfix .`, supply a secret at runtime, and start with one worker and bounded concurrency.
 
-## Privacy and release gates
+The infrastructure template is optional. Review permissions, region, capacity, costs and data-handling requirements before deploying. This repository does not provision resources on its own.
 
-No intentional persistent storage of request bodies or external compression API. Existing PDF metadata and JPEG color profiles may be retained. Keep private samples, generated outputs and a.txt out of Git. The existing onboarding services are independent and must not be changed until integration is approved.
+## Benchmarks and validation
 
-Feasibility experiments are retained in benchmarks/. Two real photographs were visually reviewed during feasibility; this is not comprehensive production validation. Before deployment, test representative QR codes, small text, signatures, malformed files, memory under load, production format compatibility and fallback behavior. Confirm the provider's region, costs and security requirements. Never use actual employee records in CI.
+See [benchmark methodology](benchmarks/README.md). The development feasibility study evaluated 188 configurations. A synthetic near-limit JPEG in a live Lambda test went from 4,829,811 bytes to 1,139,519 bytes (76.41% smaller), with approximately 2.26 s execution and 285 MB reported peak memory at 1024 MB configured memory. This is a single workload, not a throughput or universal compression guarantee.
 
-Runtime dependency versions are constrained to the versions observed in successful Linux CI. CI runs a vulnerability audit against those versions and reports installed package license metadata. Constraints are not a hash-verified lockfile; license metadata is an inventory, not legal approval or a guarantee of security. Review changes and advisories before updating versions.
+CI runs unit tests, PDF interoperability checks, synthetic performance tests, dependency inventory and vulnerability checks, container smoke tests and Lambda package validation. Results are workload- and platform-specific.
+
+## Safety and limitations
+
+- Inputs are limited to 5 MiB; images to 30 megapixels and 12,000 pixels per side; PDFs to 1–100 unencrypted pages with bounded page dimensions. Transport output limit is 10 MiB.
+- Existing PDFs retain all original content and metadata, including potentially unsafe active content. Structural validation is not malware scanning or redaction.
+- JPEG processing strips common metadata but may preserve color-related markers. Verify readability, QR codes and signatures for your own use cases.
+- Use only synthetic or explicitly authorized samples. Keep private files and generated outputs outside Git.
+- Runtime constraints record tested versions, not a hash-verified lockfile. Review dependency advisories and native libraries before deployment.
+
+See [SECURITY.md](SECURITY.md) for reporting guidance.

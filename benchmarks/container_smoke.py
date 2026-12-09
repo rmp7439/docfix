@@ -16,7 +16,7 @@ def main():
             with urlopen(BASE + "/health", timeout=2) as response:
                 assert response.status == 200
             break
-        except (URLError, TimeoutError):
+        except (URLError, TimeoutError, ConnectionError):
             if attempt == 29:
                 raise
             sleep(1)

@@ -8,7 +8,7 @@ Private, stateless document processing for the employee onboarding system.
 - JPEG/PNG documents: fit to A4, direct image embedding, conservative 2000 pixel / quality 90 candidate, preserve the baseline if smaller or already under 250 KB.
 - Existing PDFs: structural validation and exact-byte passthrough; no destructive PDF rewriting.
 
-The image input limit is 5 MiB and 30 megapixels. Existing PDFs must be unencrypted, structurally readable and contain 1–100 pages. These are initial operational limits, not final production policy. Image-to-PDF conversion necessarily adds container overhead. Output size can exceed the incoming file when required to preserve format or quality. Direct JPEG embedding and PDF passthrough can preserve source metadata; this is not a redaction service. Structural checks are not malware scanning or guarantees of readability.
+The image input limit is 5 MiB and 30 megapixels. Existing PDFs must be unencrypted, structurally readable and contain 1–100 pages. These are initial operational limits, not final production policy. Image-to-PDF conversion necessarily adds container overhead. Output size can exceed the incoming file when required to preserve format or quality. JPEG embedding removes common metadata segments; ICC color profiles and existing PDF metadata may remain. This is not a redaction service. Structural checks are not malware scanning or guarantees of readability.
 
 ## Local setup
 
@@ -45,6 +45,6 @@ The Dockerfile targets Cloud Run or another compatible container host. Start wit
 
 ## Privacy and release gates
 
-No intentional persistent storage of request bodies or external compression API. Existing PDF and JPEG metadata may be retained. Keep private samples, generated outputs and a.txt out of Git. The existing onboarding services are independent and must not be changed until integration is approved.
+No intentional persistent storage of request bodies or external compression API. Existing PDF metadata and JPEG color profiles may be retained. Keep private samples, generated outputs and a.txt out of Git. The existing onboarding services are independent and must not be changed until integration is approved.
 
 Feasibility experiments are retained in benchmarks/. Two real photographs were visually reviewed during feasibility; this is not comprehensive production validation. Before deployment, test representative QR codes, small text, signatures, malformed files, memory under load, production format compatibility and fallback behavior. Confirm the provider's region, costs and security requirements. Never use actual employee records in CI.

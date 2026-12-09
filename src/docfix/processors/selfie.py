@@ -6,6 +6,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 MAX_INPUT_BYTES = 5 * 1024 * 1024
 MAX_PIXELS = 30_000_000
+MAX_SIDE = 12_000
 
 
 @dataclass(frozen=True)
@@ -28,10 +29,12 @@ def load_image(data: bytes) -> Image.Image:
         with Image.open(BytesIO(data)) as source:
             if source.format not in {"JPEG", "PNG"}:
                 raise ValueError("Unsupported image format")
-            if source.width * source.height > MAX_PIXELS:
+            if (source.width * source.height > MAX_PIXELS
+                    or max(source.size) > MAX_SIDE):
                 raise ValueError("Image dimensions exceed limit")
             if getattr(source, "n_frames", 1) != 1:
                 raise ValueError("Animated images are unsupported")
+            source.load()
             oriented = ImageOps.exif_transpose(source)
             if "A" in oriented.getbands() or "transparency" in oriented.info:
                 rgba = oriented.convert("RGBA")
@@ -42,7 +45,7 @@ def load_image(data: bytes) -> Image.Image:
                 result = oriented.convert("RGB")
             result.info.clear()
             return result
-    except (OSError, Image.DecompressionBombError, UnidentifiedImageError) as exc:
+    except (OSError, Image.DecompressionBombError, UnidentifiedImageError, SyntaxError, OverflowError) as exc:
         raise ValueError("Invalid image") from exc
 
 

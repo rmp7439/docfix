@@ -4,6 +4,8 @@ from io import BytesIO
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from .jpeg import strip_jpeg_metadata
+
 MAX_INPUT_BYTES = 5 * 1024 * 1024
 MAX_PIXELS = 30_000_000
 MAX_SIDE = 12_000
@@ -79,7 +81,6 @@ def process_selfie(data: bytes, max_dimension: int = 1024,
                              and source.getexif().get(274, 1) == 1
                              and not source.info.get("icc_profile"))
             if compliant:
-                from .document import strip_jpeg_metadata
                 original = strip_jpeg_metadata(data)
                 if len(encoded) >= len(original) * 0.95:
                     encoded = original

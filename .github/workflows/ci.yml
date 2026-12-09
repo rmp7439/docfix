@@ -17,3 +17,8 @@ jobs:
       - run: python -m pytest -q
       - run: python benchmarks/processor_benchmark.py
       - run: docker build -t docfix-test .
+      - name: Container runtime smoke test
+        run: |
+          docker run -d --name docfix-smoke --memory=1g --cpus=1 -p 127.0.0.1:8080:8080 -e DOCFIX_API_TOKEN=ci-only-token-not-a-production-secret docfix-test
+          trap 'docker rm -f docfix-smoke >/dev/null 2>&1 || true' EXIT
+          python benchmarks/container_smoke.py

@@ -15,7 +15,7 @@ The image input limit is 5 MiB and 30 megapixels, with a maximum side of 12000 p
 Python 3.13:
 
 ```powershell
-python -m pip install -e ".[dev]"
+python -m pip install -c constraints-runtime.txt -e ".[dev]"
 python -m pytest -q
 python benchmarks/processor_benchmark.py
 ```
@@ -48,3 +48,5 @@ The Dockerfile targets Cloud Run or another compatible container host. Start wit
 No intentional persistent storage of request bodies or external compression API. Existing PDF metadata and JPEG color profiles may be retained. Keep private samples, generated outputs and a.txt out of Git. The existing onboarding services are independent and must not be changed until integration is approved.
 
 Feasibility experiments are retained in benchmarks/. Two real photographs were visually reviewed during feasibility; this is not comprehensive production validation. Before deployment, test representative QR codes, small text, signatures, malformed files, memory under load, production format compatibility and fallback behavior. Confirm the provider's region, costs and security requirements. Never use actual employee records in CI.
+
+Runtime dependency versions are constrained to the versions observed in successful Linux CI. CI runs a vulnerability audit against those versions and reports installed package license metadata. Constraints are not a hash-verified lockfile; license metadata is an inventory, not legal approval or a guarantee of security. Review changes and advisories before updating versions.

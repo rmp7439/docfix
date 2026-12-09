@@ -13,10 +13,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - run: python -m pip install -e '.[dev]'
+      - run: python -m pip install -c constraints-runtime.txt -e '.[dev]'
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: python -m pip check
+      - name: Audit runtime dependency vulnerabilities
+        run: |
+          python -m venv "$RUNNER_TEMP/docfix-audit"
+          "$RUNNER_TEMP/docfix-audit/bin/python" -m pip install pip-audit
+          "$RUNNER_TEMP/docfix-audit/bin/python" -m pip_audit --no-deps --disable-pip -r constraints-runtime.txt
+      - name: Inventory runtime dependency licenses
+        run: python benchmarks/dependency_inventory.py
       - run: python -m pytest -q
       - name: Verify PDF interoperability with onboarding library
         run: |

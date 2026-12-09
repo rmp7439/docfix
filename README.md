@@ -95,3 +95,7 @@ CI runs unit tests, PDF interoperability checks, synthetic performance tests, de
 - Runtime constraints record tested versions, not a hash-verified lockfile. Review dependency advisories and native libraries before deployment.
 
 See [SECURITY.md](SECURITY.md) for reporting guidance.
+
+## License
+
+DocFix is available under the [MIT License](LICENSE). Third-party dependencies retain their respective licenses.

@@ -8,6 +8,7 @@ version = "0.1.0"
 description = "Privacy-conscious document compression and optimization service."
 readme = "README.md"
 requires-python = ">=3.13"
+license = {file = "LICENSE"}
 dependencies = [
     "Pillow==13.0.0",
     "reportlab>=4.4,<5",

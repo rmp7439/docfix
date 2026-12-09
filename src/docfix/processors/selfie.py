@@ -65,14 +65,4 @@ def process_selfie(data: bytes, max_dimension: int = 1024,
     image = image.crop((left, top, left + size, top + size))
     image.thumbnail((max_dimension, max_dimension), Image.Resampling.LANCZOS)
     encoded = encode_jpeg(image, quality, 2)
-    # A lossless original is not always a valid square JPEG output.
-    # Preserve an already compliant metadata-free JPEG when smaller.
-    with Image.open(BytesIO(data)) as source:
-        if (source.format == "JPEG" and source.size == image.size
-                and source.getexif().get(274, 1) == 1
-                and not source.getexif()
-                and not any(key in source.info for key in
-                            ("exif", "icc_profile", "comment", "xmp", "photoshop"))
-                and len(data) < len(encoded)):
-            encoded = data
     return ProcessedFile(encoded, "image/jpeg", *image.size)

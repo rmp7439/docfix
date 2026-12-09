@@ -94,26 +94,31 @@ def process_document(data: bytes, max_dimension: int = 2000,
     """
     if not 1 <= max_dimension <= 4000 or not 85 <= quality <= 95:
         raise ValueError("Invalid document policy")
-    image = load_image(data)
+    with load_image(data) as image:
+        original_size = image.size
+        with Image.open(BytesIO(data)) as source:
+            direct = (source.format == "JPEG" and source.mode in {"RGB", "L"}
+                      and source.getexif().get(274, 1) == 1)
+        if direct:
+            reference = strip_jpeg_metadata(data)
+        else:
+            # Preserve pixels after orientation and color/alpha normalization.
+            with BytesIO() as stream:
+                image.save(stream, format="PNG")
+                reference = stream.getvalue()
 
-    with Image.open(BytesIO(data)) as source:
-        direct = (source.format == "JPEG" and source.mode in {"RGB", "L"}
-                  and source.getexif().get(274, 1) == 1)
-    if direct:
-        baseline = embed_image(strip_jpeg_metadata(data), *image.size)
-    else:
-        # Preserve pixels after orientation and color/alpha normalization.
-        reference = BytesIO()
-        image.save(reference, format="PNG")
-        baseline = embed_image(reference.getvalue(), *image.size)
+        # Avoid holding a full-resolution decoded image while ReportLab
+        # decodes the baseline. The reference bytes preserve the fallback.
+        image.thumbnail((max_dimension, max_dimension), Image.Resampling.LANCZOS)
+        candidate_size = image.size
+        encoded = encode_jpeg(image, quality, 0)
 
+    baseline = embed_image(reference, *original_size)
+    del reference
     if len(baseline) <= SMALL_DOCUMENT_BYTES:
-        return ProcessedFile(baseline, "application/pdf", *image.size)
+        return ProcessedFile(baseline, "application/pdf", *original_size)
 
-    candidate = image.copy()
-    candidate.thumbnail((max_dimension, max_dimension), Image.Resampling.LANCZOS)
-    encoded = encode_jpeg(candidate, quality, 0)
-    pdf = embed_image(encoded, *candidate.size)
+    pdf = embed_image(encoded, *candidate_size)
     if len(pdf) >= len(baseline):
-        return ProcessedFile(baseline, "application/pdf", *image.size)
-    return ProcessedFile(pdf, "application/pdf", *candidate.size)
+        return ProcessedFile(baseline, "application/pdf", *original_size)
+    return ProcessedFile(pdf, "application/pdf", *candidate_size)

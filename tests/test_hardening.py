@@ -42,3 +42,20 @@ def test_transparency_flattened():
     result = process_selfie(out.getvalue())
     with Image.open(BytesIO(result.data)) as image:
         assert image.getpixel((10, 10)) == (255, 255, 255)
+
+
+def test_oriented_document_preserves_pixel_layout():
+    from pypdf import PdfReader
+    image = Image.new("RGB", (60, 100), "white")
+    image.paste("red", (0, 0, 30, 50))
+    exif = Image.Exif()
+    exif[274] = 6
+    stream = BytesIO()
+    image.save(stream, "JPEG", quality=95, exif=exif)
+    result = process_document(stream.getvalue())
+    assert (result.width, result.height) == (100, 60)
+    page = PdfReader(BytesIO(result.data)).pages[0]
+    embedded = page.images[0].image.convert("RGB")
+    assert embedded.width == 100 and embedded.height == 60
+    r, g, b = embedded.getpixel((75, 15))
+    assert r > 200 and g < 50 and b < 50

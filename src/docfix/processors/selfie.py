@@ -35,11 +35,13 @@ def load_image(data: bytes) -> Image.Image:
             if getattr(source, "n_frames", 1) != 1:
                 raise ValueError("Animated images are unsupported")
             source.load()
-            oriented = ImageOps.exif_transpose(source)
+            ImageOps.exif_transpose(source, in_place=True)
+            oriented = source
             if "A" in oriented.getbands() or "transparency" in oriented.info:
-                rgba = oriented.convert("RGBA")
-                background = Image.new("RGB", rgba.size, "white")
-                background.paste(rgba, mask=rgba.getchannel("A"))
+                with oriented.convert("RGBA") as rgba:
+                    background = Image.new("RGB", rgba.size, "white")
+                    with rgba.getchannel("A") as alpha:
+                        background.paste(rgba, mask=alpha)
                 result = background
             else:
                 result = oriented.convert("RGB")
@@ -61,11 +63,12 @@ def process_selfie(data: bytes, max_dimension: int = 1024,
     """Return a metadata-free JPEG with a centered square crop."""
     if not 1 <= max_dimension <= 1024 or not 75 <= quality <= 95:
         raise ValueError("Invalid selfie policy")
-    image = load_image(data)
-    size = min(image.size)
-    left = (image.width - size) // 2
-    top = (image.height - size) // 2
-    image = image.crop((left, top, left + size, top + size))
-    image.thumbnail((max_dimension, max_dimension), Image.Resampling.LANCZOS)
-    encoded = encode_jpeg(image, quality, 2)
-    return ProcessedFile(encoded, "image/jpeg", *image.size)
+    with load_image(data) as image:
+        size = min(image.size)
+        left = (image.width - size) // 2
+        top = (image.height - size) // 2
+        with image.crop((left, top, left + size, top + size)) as cropped:
+            image.close()
+            cropped.thumbnail((max_dimension, max_dimension), Image.Resampling.LANCZOS)
+            encoded = encode_jpeg(cropped, quality, 2)
+            return ProcessedFile(encoded, "image/jpeg", *cropped.size)

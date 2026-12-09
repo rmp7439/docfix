@@ -1,0 +1,42 @@
+name: DocFix tests
+on:
+  push:
+    branches: [main, 'development/**']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -c constraints-runtime.txt -e '.[dev]'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip check
+      - name: Audit runtime dependency vulnerabilities
+        run: |
+          python -m venv "$RUNNER_TEMP/docfix-audit"
+          "$RUNNER_TEMP/docfix-audit/bin/python" -m pip install pip-audit
+          "$RUNNER_TEMP/docfix-audit/bin/python" -m pip_audit --no-deps --disable-pip -r constraints-runtime.txt
+      - name: Inventory runtime dependency licenses
+        run: python benchmarks/dependency_inventory.py
+      - run: python -m pytest -q
+      - name: Verify PDF interoperability with onboarding library
+        run: |
+          fixture_dir="$(mktemp -d)"
+          npm install --prefix "$fixture_dir" --ignore-scripts --no-audit --no-fund --save-exact pdf-lib@1.17.1
+          python benchmarks/interop_fixtures.py "$fixture_dir"
+          NODE_PATH="$fixture_dir/node_modules" node benchmarks/pdf_interop.cjs "$fixture_dir"
+          rm -rf "$fixture_dir"
+      - run: python benchmarks/processor_benchmark.py
+      - run: docker build -t docfix-test .
+      - name: Container runtime smoke test
+        run: |
+          docker run -d --name docfix-smoke --memory=1g --cpus=1 -p 127.0.0.1:8080:8080 -e DOCFIX_API_TOKEN=ci-only-token-not-a-production-secret docfix-test
+          trap 'docker logs docfix-smoke 2>&1 || true; docker rm -f docfix-smoke >/dev/null 2>&1 || true' EXIT
+          python benchmarks/container_smoke.py

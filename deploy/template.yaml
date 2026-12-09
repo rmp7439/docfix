@@ -1,0 +1,133 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: DocFix private Lambda processor and temporary encrypted staging
+Parameters:
+  ReservedConcurrency:
+    Type: Number
+    Default: 0
+    MinValue: 0
+    MaxValue: 5
+Conditions:
+  HasReservedConcurrency: !Not [!Equals [!Ref ReservedConcurrency, 0]]
+Resources:
+  StageBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireTemporaryInputs
+            Prefix: input/
+            Status: Enabled
+            ExpirationInDays: 1
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+          - Id: ExpireTemporaryOutputs
+            Prefix: output/
+            Status: Enabled
+            ExpirationInDays: 1
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+  StageBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref StageBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: RequireTLS
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource:
+              - !GetAtt StageBucket.Arn
+              - !Sub '${StageBucket.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+  ProcessorLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-processor'
+      RetentionInDays: 7
+  ProcessorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: DocFixProcessor
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub '${StageBucket.Arn}/input/*'
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub '${StageBucket.Arn}/output/*'
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub '${ProcessorLogs.Arn}:*'
+  Processor:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-processor'
+      CodeUri: ../.aws-build/function/
+      Handler: docfix.lambda_handler.handler
+      Runtime: python3.13
+      Architectures:
+        - x86_64
+      MemorySize: 1024
+      Timeout: 30
+      ReservedConcurrentExecutions: !If [HasReservedConcurrency, !Ref ReservedConcurrency, !Ref 'AWS::NoValue']
+      Role: !GetAtt ProcessorRole.Arn
+      Environment:
+        Variables:
+          DOCFIX_STAGE_BUCKET: !Ref StageBucket
+  CallerPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Attach only to the dedicated trusted Render caller identity
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: lambda:InvokeFunction
+            Resource: !GetAtt Processor.Arn
+          - Effect: Allow
+            Action: s3:PutObject
+            Resource: !Sub '${StageBucket.Arn}/input/*'
+          - Effect: Allow
+            Action: s3:GetObject
+            Resource: !Sub '${StageBucket.Arn}/output/*'
+          - Effect: Allow
+            Action: s3:DeleteObject
+            Resource:
+              - !Sub '${StageBucket.Arn}/input/*'
+              - !Sub '${StageBucket.Arn}/output/*'
+Outputs:
+  FunctionArn:
+    Value: !GetAtt Processor.Arn
+  StageBucketName:
+    Value: !Ref StageBucket
+  CallerPolicyArn:
+    Value: !Ref CallerPolicy

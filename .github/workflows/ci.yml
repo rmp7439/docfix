@@ -40,3 +40,11 @@ jobs:
           docker run -d --name docfix-smoke --memory=1g --cpus=1 -p 127.0.0.1:8080:8080 -e DOCFIX_API_TOKEN=ci-only-token-not-a-production-secret docfix-test
           trap 'docker logs docfix-smoke 2>&1 || true; docker rm -f docfix-smoke >/dev/null 2>&1 || true' EXIT
           python benchmarks/container_smoke.py
+      - name: Build and verify AWS Lambda package
+        run: bash deploy/build-lambda.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docfix-lambda-linux-amd64
+          path: .aws-build/function.zip
+          retention-days: 3
+          if-no-files-found: error

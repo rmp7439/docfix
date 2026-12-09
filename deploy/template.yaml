@@ -4,9 +4,11 @@ Description: DocFix private Lambda processor and temporary encrypted staging
 Parameters:
   ReservedConcurrency:
     Type: Number
-    Default: 2
-    MinValue: 1
+    Default: 0
+    MinValue: 0
     MaxValue: 5
+Conditions:
+  HasReservedConcurrency: !Not [!Equals [!Ref ReservedConcurrency, 0]]
 Resources:
   StageBucket:
     Type: AWS::S3::Bucket
@@ -96,7 +98,7 @@ Resources:
         - x86_64
       MemorySize: 1024
       Timeout: 30
-      ReservedConcurrentExecutions: !Ref ReservedConcurrency
+      ReservedConcurrentExecutions: !If [HasReservedConcurrency, !Ref ReservedConcurrency, !Ref 'AWS::NoValue']
       Role: !GetAtt ProcessorRole.Arn
       Environment:
         Variables:

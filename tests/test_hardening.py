@@ -59,3 +59,27 @@ def test_oriented_document_preserves_pixel_layout():
     assert embedded.width == 100 and embedded.height == 60
     r, g, b = embedded.getpixel((75, 15))
     assert r > 200 and g < 50 and b < 50
+
+
+def test_small_square_selfie_preserves_original_pixels():
+    out = BytesIO()
+    exif = Image.Exif()
+    exif[270] = "private-marker"
+    Image.effect_noise((120, 120), 20).convert("RGB").save(
+        out, "JPEG", quality=45, exif=exif)
+    original = out.getvalue()
+    result = process_selfie(original)
+    assert result.size <= len(original)
+    assert b"private-marker" not in result.data
+    with Image.open(BytesIO(original)) as a, Image.open(BytesIO(result.data)) as b:
+        assert a.tobytes() == b.tobytes()
+
+
+def test_document_marginal_savings_preserve_baseline(monkeypatch):
+    import docfix.processors.document as module
+    out = BytesIO()
+    Image.new("RGB", (100, 100), "white").save(out, "JPEG")
+    monkeypatch.setattr(module, "SMALL_DOCUMENT_BYTES", 0)
+    outputs = iter([b"a" * 1000, b"b" * 980])
+    monkeypatch.setattr(module, "embed_image", lambda *args: next(outputs))
+    assert module.process_document(out.getvalue()).data == b"a" * 1000

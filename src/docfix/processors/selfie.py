@@ -71,4 +71,16 @@ def process_selfie(data: bytes, max_dimension: int = 1024,
             image.close()
             cropped.thumbnail((max_dimension, max_dimension), Image.Resampling.LANCZOS)
             encoded = encode_jpeg(cropped, quality, 2)
+            # Already compliant square JPEGs need no generational loss if
+            # the sanitized original is smaller or the savings are marginal.
+            with Image.open(BytesIO(data)) as source:
+                compliant = (source.format == "JPEG" and source.mode in {"RGB", "L"}
+                             and source.size == cropped.size
+                             and source.getexif().get(274, 1) == 1
+                             and not source.info.get("icc_profile"))
+            if compliant:
+                from .document import strip_jpeg_metadata
+                original = strip_jpeg_metadata(data)
+                if len(encoded) >= len(original) * 0.95:
+                    encoded = original
             return ProcessedFile(encoded, "image/jpeg", *cropped.size)

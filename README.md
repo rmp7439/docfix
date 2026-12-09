@@ -4,8 +4,8 @@ Private, stateless document processing for the employee onboarding system.
 
 ## Supported operations
 
-- JPEG/PNG selfies: orientation correction, square crop, no upscaling, maximum 1024 pixels, JPEG quality 90.
-- JPEG/PNG documents: fit to A4, direct image embedding, conservative 2000 pixel / quality 90 candidate, preserve the baseline if smaller or already under 250 KB.
+- JPEG/PNG selfies: orientation correction, square crop, no upscaling, maximum 1024 pixels, JPEG quality 90; already compliant square JPEGs may be preserved when savings are marginal.
+- JPEG/PNG documents: fit to A4, direct image embedding, conservative 2000 pixel / quality 90 candidate, preserve the baseline if savings are under 5% or already under 250 KB.
 - Existing PDFs: structural validation and exact-byte passthrough; no destructive PDF rewriting.
 
 The image input limit is 5 MiB and 30 megapixels, with a maximum side of 12000 pixels. Existing PDFs must be unencrypted, structurally readable and contain 1–100 pages. These are initial operational limits, not final production policy. Image-to-PDF conversion necessarily adds container overhead. Output size can exceed the incoming file when required to preserve format or quality. JPEG embedding removes common metadata segments; ICC color profiles and existing PDF metadata may remain. This is not a redaction service. Structural checks are not malware scanning or guarantees of readability.

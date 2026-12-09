@@ -87,7 +87,7 @@ def process_document(data: bytes, max_dimension: int = 2000,
                      quality: int = 90) -> ProcessedFile:
     """Compare a conservative candidate with a valid baseline PDF.
 
-    Small documents and larger-than-baseline candidates use the baseline.
+    Small documents and candidates saving less than 5% use the baseline.
     The dimension target is soft: fallback may keep the original dimensions.
     JPEG baselines strip metadata segments without re-encoding pixels.
     Color profile and Adobe color transform markers are preserved.
@@ -119,6 +119,6 @@ def process_document(data: bytes, max_dimension: int = 2000,
         return ProcessedFile(baseline, "application/pdf", *original_size)
 
     pdf = embed_image(encoded, *candidate_size)
-    if len(pdf) >= len(baseline):
+    if len(pdf) >= len(baseline) * 0.95:
         return ProcessedFile(baseline, "application/pdf", *original_size)
     return ProcessedFile(pdf, "application/pdf", *candidate_size)

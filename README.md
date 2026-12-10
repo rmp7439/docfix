@@ -14,19 +14,7 @@ Small documents (baseline at most 250,000 bytes) and candidates saving less than
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    C[Trusted caller] --> H[Authenticated HTTP]
-    H --> P[In-memory processors]
-    C --> S[Private temporary S3]
-    C -->|IAM Invoke: metadata| L[AWS Lambda]
-    S --> L
-    L --> P
-    P -->|JPEG or PDF| H
-    P -->|Processed bytes| L
-    L --> S
-    S -->|Verified output and cleanup| C
-```
+![Static architecture diagram](docs/architecture.svg)
 
 The core has no application database or permanent document storage dependency. The Lambda adapter uses opaque job IDs, bounded byte counts, SHA-256 integrity checks and private encrypted staging. The caller retrieves the result and attempts cleanup of both temporary objects; lifecycle expiration is a backup, not an immediate deletion guarantee.
 

@@ -17,6 +17,8 @@ EXPECTED = {
     "samples/synthetic/realistic/employee_form_camera.jpg": (2480, 3508),
     "samples/synthetic/realistic/identity_card_camera.jpg": (2400, 1500),
 }
+# Only the reviewed static documentation asset is permitted; no general SVG exemption.
+REVIEWED_DOC_ASSETS = {"docs/architecture.svg": {"94c815cc877465ef0becc98f2675a1dbcc8a0ef7"}}
 TEXT_EXTENSIONS = {".py", ".cjs", ".md", ".yaml", ".yml", ".toml", ".txt", ".sh"}
 TEXT_NAMES = {"Dockerfile", ".gitignore", ".dockerignore", ".gitleaksignore", "LICENSE"}
 
@@ -50,6 +52,11 @@ def main():
                 assert data.endswith(b"\xff\xd9"), "Unexpected trailing bytes: " + path
                 images.add((sha, path))
                 print("JPEG metadata check passed:", path, sha[:12], EXPECTED[path])
+            elif path in REVIEWED_DOC_ASSETS:
+                if sha not in REVIEWED_DOC_ASSETS[path]:
+                    raise SystemExit("Unreviewed documentation asset: " + path)
+                git("cat-file", "blob", sha).decode("utf-8")
+                print("Reviewed documentation asset:", path, sha[:12])
             elif PurePosixPath(path).suffix in TEXT_EXTENSIONS or PurePosixPath(path).name in TEXT_NAMES:
                 if path == "a.txt" or path.startswith(("samples/private/", "outputs/", "benchmarks/results/")):
                     raise SystemExit("Unexpected private tracked path: " + path)

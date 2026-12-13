@@ -74,3 +74,21 @@ def test_rollback_conflict(prepared):
     with pytest.raises(ValueError,match="unexpected current"):
         cr.execute(c,r,p["candidate_sha256"],rollback=True)
     assert c.data==b"%PDF-newer"
+
+def test_verify_read_only(prepared):
+    c,r,p=prepared
+    report=cr.verify(c,r)
+    assert report["state"]=="original"
+    assert report["original_etag_matches"] and report["metadata_matches"]
+    assert c.writes==0
+
+def test_transport_unknown(prepared,monkeypatch):
+    from botocore.exceptions import ConnectionClosedError
+    c,r,p=prepared
+    def fail(**kw):
+        raise ConnectionClosedError(endpoint_url="https://example.invalid")
+    monkeypatch.setattr(c,"put_object",fail)
+    with pytest.raises(ValueError,match="transport failure"):
+        cr.execute(c,r,p["candidate_sha256"])
+    assert "probe_outcome_unknown" in (r/"journal.jsonl").read_text()
+    assert cr.verify(c,r)["state"]=="original"

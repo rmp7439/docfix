@@ -3,7 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
-from botocore.exceptions import ClientError
+from botocore.exceptions import ClientError, BotoCoreError
 from optimizer import sha256, MAX_BYTES
 from bounded import bounded_optimize
 from test_session import TEST_BUCKET, test_client
@@ -95,6 +95,9 @@ def probe(client,root,original,etag,meta):
                 status=None
             event(root,"conditional_put_unverified",http_status=status,error_code=code)
             raise ValueError(f"conditional PUT not verified: HTTP {status}, code {code}") from None
+    except BotoCoreError:
+        event(root,"probe_outcome_unknown")
+        raise ValueError("transport failure; verify remote integrity before another write") from None
     else:
         event(root,"conditional_put_ignored")
         raise ValueError("stale PUT accepted; STOP, production unsafe")
@@ -123,16 +126,27 @@ def execute(client,root,approved_hash,rollback=False):
     # stale request is not proof of atomic CAS under concurrent writes.
     probe(client,root,before,etag,meta)
     event(root,"rollback_pending" if rollback else "write_pending",etag=etag)
-    put(client,after,etag,meta)
+    try:
+        put(client,after,etag,meta)
+    except BotoCoreError:
+        event(root,"write_outcome_unknown")
+        raise ValueError("transport failure; verify remote integrity before another write") from None
     check,_,check_meta=read(client)
     if check!=after or check_meta!=meta:
         event(root,"verification_failed")
         raise ValueError("verification failed; retain workspace and inspect")
     event(root,"restored" if rollback else "write_verified")
 
+def verify(client,root):
+    plan,original,candidate=load(root)
+    data,etag,meta=read(client)
+    state="original" if data==original else "candidate" if data==candidate else "unknown"
+    return {"state":state,"size_bytes":len(data),"sha256":sha256(data),
+            "original_etag_matches":etag==plan["etag"],"metadata_matches":meta==plan["metadata"]}
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action",choices=["prepare","apply","rollback"])
+    p.add_argument("action",choices=["prepare","apply","rollback","verify"])
     p.add_argument("--workspace",required=True)
     p.add_argument("--approved-hash")
     p.add_argument("--exclusive-synthetic-test",action="store_true",required=True)
@@ -142,6 +156,8 @@ def main():
     if a.action=="prepare":
         plan=prepare(client,root)
         print(json.dumps({"candidate_sha256":plan["candidate_sha256"],"status":"prepared"},indent=2))
+    elif a.action=="verify":
+        print(json.dumps(verify(client,root),indent=2))
     else:
         execute(client,root,a.approved_hash,rollback=a.action=="rollback")
         print("Rehearsal operation verified. Keep backup and journal.")

@@ -59,7 +59,9 @@ def test_client(bucket):
     return client("s3",endpoint_url=f"https://{ref}.storage.supabase.co/storage/v1/s3",
                   region_name=region,aws_access_key_id=ref,aws_secret_access_key=anon,
                   aws_session_token=token,config=Config(signature_version="s3v4",
-                  connect_timeout=5,read_timeout=20,retries={"total_max_attempts":1},
+                  connect_timeout=10,read_timeout=90,retries={"total_max_attempts":1},
+                  request_checksum_calculation="when_required",
+                  response_checksum_validation="when_required",
                   s3={"addressing_style":"path"}))
 
 # Helper module is not a pytest test suite.

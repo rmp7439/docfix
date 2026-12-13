@@ -61,3 +61,6 @@ def test_client(bucket):
                   aws_session_token=token,config=Config(signature_version="s3v4",
                   connect_timeout=5,read_timeout=20,retries={"total_max_attempts":1},
                   s3={"addressing_style":"path"}))
+
+# Helper module is not a pytest test suite.
+__test__ = False

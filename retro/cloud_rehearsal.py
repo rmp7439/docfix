@@ -86,8 +86,15 @@ def probe(client,root,original,etag,meta):
         put(client,original,stale,meta)
     except ClientError as exc:
         if exc.response.get("ResponseMetadata",{}).get("HTTPStatusCode")!=412:
-            event(root,"conditional_put_unverified")
-            raise ValueError("conditional PUT not verified") from None
+            status=exc.response.get("ResponseMetadata",{}).get("HTTPStatusCode")
+            code=str(exc.response.get("Error",{}).get("Code","unknown"))
+            # Allow only bounded machine-readable codes, never response messages.
+            if not code.isascii() or not code.replace("_","").replace("-","").isalnum() or len(code)>64:
+                code="unknown"
+            if type(status) is not int:
+                status=None
+            event(root,"conditional_put_unverified",http_status=status,error_code=code)
+            raise ValueError(f"conditional PUT not verified: HTTP {status}, code {code}") from None
     else:
         event(root,"conditional_put_ignored")
         raise ValueError("stale PUT accepted; STOP, production unsafe")

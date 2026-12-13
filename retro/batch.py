@@ -5,7 +5,8 @@ import os
 import time
 from collections import Counter
 from pathlib import Path
-from optimizer import optimize, sha256, MAX_BYTES
+from optimizer import sha256, MAX_BYTES
+from bounded import bounded_optimize, ProcessingTimeout
 
 def write_new(path, data):
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -77,7 +78,7 @@ def run(args):
                 data = read()
                 if len(data) != size:
                     raise ValueError("source_changed")
-                result = optimize(data, mime, args.allow_lossy)
+                result = bounded_optimize(data, mime, args.allow_lossy, getattr(args, 'timeout', 30))
                 row = {"id":item_id,"mime":mime,"input_bytes":len(data),
                        "input_sha256":sha256(data),"output_bytes":len(result.data),
                        "status":result.status,"reason":result.reason}
@@ -88,6 +89,8 @@ def run(args):
                     row.update(candidate=name, output_sha256=sha256(result.data))
                     totals["candidate_count"] += 1
                     totals["candidate_bytes_saved"] += len(data)-len(result.data)
+            except ProcessingTimeout:
+                row = {"id":item_id,"status":"error","reason":"processing_timeout"}
             except Exception:
                 row = {"id":item_id,"status":"error","reason":"read_or_write_failed"}
             reasons[row.get("reason", "unknown")] += 1
@@ -108,6 +111,7 @@ def main():
     parser.add_argument("--output", required=True)
     parser.add_argument("--limit", type=int, default=10)
     parser.add_argument("--min-bytes", type=int, default=1000000)
+    parser.add_argument("--timeout", type=int, choices=range(1,121), default=30)
     parser.add_argument("--allow-lossy", action="store_true")
     parser.add_argument("--authorized-read", action="store_true")
     run(parser.parse_args())

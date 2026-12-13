@@ -7,6 +7,7 @@ from collections import Counter
 from pathlib import Path
 from optimizer import sha256, MAX_BYTES
 from bounded import bounded_optimize, ProcessingTimeout
+from test_session import test_client, TEST_BUCKET
 
 def write_new(path, data):
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -22,18 +23,7 @@ def local_items(root):
             yield str(path.relative_to(root)), mime, path.stat().st_size, lambda p=path: p.open("rb").read(MAX_BYTES+1)
 
 def s3_items(bucket, prefix):
-    import boto3
-    from botocore.config import Config
-    endpoint = os.environ["RETRO_S3_ENDPOINT"]
-    if not endpoint.startswith("https://"):
-        raise ValueError("HTTPS required")
-    s3 = boto3.client("s3", endpoint_url=endpoint,
-                      region_name=os.environ["RETRO_S3_REGION"],
-                      aws_access_key_id=os.environ["RETRO_S3_ACCESS_KEY"],
-                      aws_secret_access_key=os.environ["RETRO_S3_SECRET_KEY"],
-                      config=Config(connect_timeout=5, read_timeout=20,
-                                    retries={"total_max_attempts": 2},
-                                    s3={"addressing_style":"path"}))
+    s3 = test_client(bucket)
     def read(key, etag):
         res = s3.get_object(Bucket=bucket, Key=key, IfMatch=etag)
         try:
@@ -58,6 +48,8 @@ def run(args):
         items = s3_items(args.bucket, args.prefix)
     if not 1 <= args.limit <= 1000 or not 1 <= args.min_bytes <= MAX_BYTES:
         raise ValueError("invalid limits")
+    if args.bucket and args.bucket != TEST_BUCKET:
+        raise ValueError("cloud mode restricted to synthetic test bucket")
     if args.bucket and not args.authorized_read:
         raise ValueError("cloud reads require explicit authorized-read flag")
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
@@ -106,7 +98,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--local")
-    group.add_argument("--bucket")
+    group.add_argument("--bucket", choices=[TEST_BUCKET])
     parser.add_argument("--prefix", default="")
     parser.add_argument("--output", required=True)
     parser.add_argument("--limit", type=int, default=10)

@@ -61,3 +61,35 @@ def test_batch_is_non_mutating(tmp_path):
                   limit=2,min_bytes=1,allow_lossy=False,authorized_read=False))
     assert f.read_bytes() == data
     assert (output/"manifest.jsonl").exists()
+
+def test_ascii85_lossless_unwrap():
+    import base64
+    from optimizer import pdf_candidate, verify_pdf
+    from PIL import Image
+    jpeg = BytesIO()
+    Image.effect_noise((640,480), 30).convert("RGB").save(jpeg,"JPEG",quality=98)
+    raw = jpeg.getvalue()
+    out = BytesIO()
+    with pikepdf.new() as pdf:
+        p = pdf.add_blank_page(page_size=(640,480))
+        image = pdf.make_stream(base64.a85encode(raw)+b"~>")
+        image.Type = pikepdf.Name("/XObject")
+        image.Subtype = pikepdf.Name("/Image")
+        image.Width = 640
+        image.Height = 480
+        image.ColorSpace = pikepdf.Name("/DeviceRGB")
+        image.BitsPerComponent = 8
+        image.Filter = pikepdf.Array([pikepdf.Name("/ASCII85Decode"),pikepdf.Name("/DCTDecode")])
+        p.Resources = pikepdf.Dictionary(XObject=pikepdf.Dictionary(Im0=image))
+        p.Contents = pdf.make_stream(b"q 640 0 0 480 0 0 cm /Im0 Do Q")
+        pdf.save(out)
+    data = out.getvalue()
+    result = optimize(data,"application/pdf")
+    assert result.status == "candidate", result.reason
+    assert result.reason == "lossless_review"
+    assert len(result.data) < len(data)*0.9
+    with pikepdf.open(BytesIO(result.data)) as pdf:
+        stream = pdf.pages[0].Resources.XObject.Im0
+        assert str(stream.Filter) == "/DCTDecode"
+        assert stream.read_raw_bytes() == raw
+    assert verify_pdf(data,result.data,True)

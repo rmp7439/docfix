@@ -1,6 +1,7 @@
 """Offline candidate generator. Never writes to source storage."""
 from dataclasses import dataclass
 from io import BytesIO
+import base64
 import hashlib
 import math
 import warnings
@@ -123,26 +124,37 @@ def pdf_candidate(data, allow_lossy):
         if not eligible_pdf(pdf):
             return None, False
         changed = False
-        if allow_lossy:
-            # Only uncomplicated, single-image scanned PDFs. No page rasterization.
-            # Restrict recompression to standalone RGB/Gray JPEG XObjects.
-            for page in pdf.pages:
-                if len(page.images) != 1:
+        seen = set()
+        for page in pdf.pages:
+            images = page.get_images() if hasattr(page, "get_images") else page.images
+            if len(images) != 1:
+                continue
+            for _, stream in images.items():
+                if stream.objgen in seen:
                     continue
-                for _, stream in page.images.items():
-                    if (str(stream.get("/Filter", "")) != "/DCTDecode"
-                        or str(stream.get("/ColorSpace", "")) not in ("/DeviceRGB", "/DeviceGray")
-                        or int(stream.get("/BitsPerComponent", 0)) != 8
-                        or any(k in stream for k in ("/SMask", "/Mask", "/Decode", "/DecodeParms", "/ImageMask"))):
+                seen.add(stream.objgen)
+                filters = stream.get("/Filter")
+                chain = [str(f) for f in filters] if isinstance(filters, pikepdf.Array) else [str(filters)]
+                if (chain not in (["/DCTDecode"], ["/ASCII85Decode", "/DCTDecode"])
+                    or str(stream.get("/ColorSpace", "")) not in ("/DeviceRGB", "/DeviceGray")
+                    or int(stream.get("/BitsPerComponent", 0)) != 8
+                    or any(k in stream for k in ("/SMask", "/Mask", "/Decode", "/DecodeParms", "/ImageMask"))):
+                    continue
+                raw = stream.read_raw_bytes()
+                wrapped = len(chain) == 2
+                if wrapped:
+                    # PDF ASCII85 has a mandatory ~> terminator, but no <~ prefix.
+                    raw = base64.a85decode(raw.strip(), adobe=True)
+                with jpeg_image(raw) as im:
+                    if im.size != (int(stream.Width), int(stream.Height)):
                         continue
-                    raw = stream.read_raw_bytes()
-                    with jpeg_image(raw) as im:
-                        if im.size != (int(stream.Width), int(stream.Height)):
-                            continue
-                        if (im.mode == "L") != (str(stream.ColorSpace) == "/DeviceGray"):
-                            continue
-                        if im.info.get("icc_profile"):
-                            continue
+                    if (im.mode == "L") != (str(stream.ColorSpace) == "/DeviceGray"):
+                        continue
+                    if im.info.get("icc_profile"):
+                        continue
+                if wrapped:
+                    stream.write(raw, filter=pikepdf.Name("/DCTDecode"))
+                if allow_lossy:
                     new = jpeg_candidate(raw)
                     if len(new) < len(raw) * (1-MIN_SAVING):
                         stream.write(new, filter=pikepdf.Name("/DCTDecode"))
@@ -164,6 +176,12 @@ def optimize(data, mime, allow_lossy=False):
             if len(candidate) >= len(data)*(1-MIN_SAVING):
                 return Result(data, "unchanged", "insufficient_saving")
             valid = verify_pdf(data, candidate, not lossy)
+            if not valid and lossy:
+                candidate, lossy = pdf_candidate(data, False)
+                if candidate is not None and len(candidate) < len(data)*(1-MIN_SAVING):
+                    valid = verify_pdf(data, candidate, True)
+                else:
+                    return Result(data, "rejected", "quality_screen")
         elif mime == "image/jpeg" and data.startswith(b"\xff\xd8"):
             if not allow_lossy:
                 return Result(data, "skipped", "jpeg_lossy_not_enabled")

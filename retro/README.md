@@ -61,3 +61,27 @@ approved retention policy. Account for source egress and request costs.
 
 No automatic production replacement, backup or rollback is shipped in this
 prototype. No claims of measured savings or production readiness.
+
+## Safety update
+
+Lossy candidates now also require matching decoded barcode payloads and local
+tile error thresholds at embedded-image resolution and rendered page scales.
+This is not OCR, and cannot prove that an originally undecodable code survives.
+All candidates still require human review. QR payloads are never logged.
+
+Run the expanded tests and reproducible synthetic benchmark:
+```
+python -m pip install -r retro/requirements.txt
+python -m pytest retro -v
+python retro/benchmark.py --output retro-safety-benchmark-01
+```
+
+recovery.py implements a local fixture-only backup/replace/restore rehearsal
+with hash-checked approval, stale-content detection and idempotent recovery.
+It requires exclusive access; it is not atomic CAS against external writers.
+No cloud mutation is implemented. Backups are not encrypted by this module:
+use an approved encrypted volume and restrictive ACLs for any authorized data.
+The test signature fixture is a marker, not a real cryptographic signature.
+Actual OCR checks, provider-specific conditional writes, encrypted durable
+journaling, independent backup storage and live resource measurements remain
+production gates. Never commit generated artifacts or real employee data.

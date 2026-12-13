@@ -8,7 +8,8 @@ import warnings
 
 import pikepdf
 import pypdfium2 as pdfium
-from PIL import Image, ImageChops, ImageStat
+from PIL import Image, ImageChops
+from quality import barcode_match, tile_match
 
 MAX_BYTES = 5 * 1024 * 1024
 MAX_PIXELS = 20_000_000
@@ -58,7 +59,8 @@ def compare_images(a, b, exact):
     pixels = a.width * a.height * 3
     mse = sum((i % 256)**2 * count for i, count in enumerate(hist)) / pixels
     large_errors = sum(count for i, count in enumerate(hist) if i % 256 > 24) / pixels
-    return mse <= 6.5 and large_errors <= 0.001
+    return (mse <= 6.5 and large_errors <= 0.001
+            and tile_match(a, b) and barcode_match(a, b))
 
 def eligible_pdf(pdf):
     if pdf.is_encrypted or not 1 <= len(pdf.pages) <= MAX_PAGES:
@@ -157,6 +159,9 @@ def pdf_candidate(data, allow_lossy):
                 if allow_lossy:
                     new = jpeg_candidate(raw)
                     if len(new) < len(raw) * (1-MIN_SAVING):
+                        with jpeg_image(raw) as original_im, jpeg_image(new) as candidate_im:
+                            if not compare_images(original_im, candidate_im, False):
+                                continue
                         stream.write(new, filter=pikepdf.Name("/DCTDecode"))
                         changed = True
         out = BytesIO()

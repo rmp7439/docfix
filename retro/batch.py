@@ -2,6 +2,8 @@
 import argparse
 import json
 import os
+import time
+from collections import Counter
 from pathlib import Path
 from optimizer import optimize, sha256, MAX_BYTES
 
@@ -59,6 +61,8 @@ def run(args):
         raise ValueError("cloud reads require explicit authorized-read flag")
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
     count = 0
+    started = time.perf_counter()
+    reasons = Counter()
     totals = {"processed":0,"candidate_count":0,"input_bytes":0,"candidate_bytes_saved":0}
     with (out/"manifest.jsonl").open("x", encoding="utf-8") as report:
         for key, mime, size, read in items:
@@ -86,9 +90,13 @@ def run(args):
                     totals["candidate_bytes_saved"] += len(data)-len(result.data)
             except Exception:
                 row = {"id":item_id,"status":"error","reason":"read_or_write_failed"}
+            reasons[row.get("reason", "unknown")] += 1
             report.write(json.dumps(row)+"\n")
             report.flush()
             totals["processed"] += 1
+    totals["reasons"] = dict(reasons)
+    totals["elapsed_seconds"] = round(time.perf_counter()-started, 3)
+    totals["savings_percent"] = round(100*totals["candidate_bytes_saved"]/max(1,totals["input_bytes"]), 2)
     print(json.dumps(totals, indent=2))
 
 def main():

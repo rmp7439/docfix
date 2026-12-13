@@ -3,3 +3,6 @@ Pillow>=11,<14
 pypdfium2>=4.30,<6
 boto3>=1.36,<2
 pytest>=8,<10
+zxing-cpp>=2.3,<4
+qrcode>=8,<9
+reportlab>=4.4,<5

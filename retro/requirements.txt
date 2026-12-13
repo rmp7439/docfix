@@ -1,0 +1,5 @@
+pikepdf>=9,<11
+Pillow>=11,<14
+pypdfium2>=4.30,<6
+boto3>=1.36,<2
+pytest>=8,<10

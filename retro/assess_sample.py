@@ -13,6 +13,7 @@ from collections import Counter, defaultdict
 from reconcile import rows, key, size, reconcile
 from bounded import bounded_optimize, ProcessingTimeout
 from optimizer import MAX_BYTES
+from sample_band import band
 
 MIMES={"application/pdf","image/jpeg"}
 REASONS={"lossless_review","lossy_review","input_size","protected_or_complex_pdf",
@@ -59,7 +60,11 @@ def safe_path(root,relative):
 def plan_sample(root,manifest,allowed,limit):
     if not 1<=limit<=1000:
         raise ValueError("invalid sample limit")
-    root=Path(root).resolve(strict=True)
+    supplied=Path(root)
+    info=supplied.lstat()
+    if stat.S_ISLNK(info.st_mode) or getattr(info,"st_file_attributes",0)&0x400:
+        raise ValueError("linked sample root")
+    root=supplied.resolve(strict=True)
     if not root.is_dir():
         raise ValueError("invalid sample directory")
     seen_keys=set()
@@ -86,11 +91,17 @@ def plan_sample(root,manifest,allowed,limit):
 def assess(plan,allow_lossy=False,timeout=30,optimizer=bounded_optimize):
     modes=["lossless"]+(["lossy_enabled"] if allow_lossy else [])
     groups={}
+    strata={}
     for mode in modes:
         groups[mode]={m:{"selected":0,"selected_bytes":0,"completed":0,
                          "candidate_count":0,"potential_saved_bytes":0,
                          "statuses":Counter(),"reasons":Counter()} for m in sorted(MIMES)}
     for path,n,m in plan:
+        sk=m+"|"+band(n)
+        for mode in modes:
+            sg=strata.setdefault(mode,{}).setdefault(sk,{"sample_objects":0,"sample_bytes":0,"saved_bytes":0})
+            sg["sample_objects"]+=1
+            sg["sample_bytes"]+=n
         for mode in modes:
             g=groups[mode][m]
             g["selected"]+=1
@@ -118,6 +129,7 @@ def assess(plan,allow_lossy=False,timeout=30,optimizer=bounded_optimize):
                         raise ValueError("invalid candidate")
                     g["candidate_count"]+=1
                     g["potential_saved_bytes"]+=n-len(result.data)
+                    strata[mode][sk]["saved_bytes"]+=n-len(result.data)
                 elif result.data!=data:
                     raise ValueError("unexpected changed bytes")
                 g["completed"]+=1
@@ -133,7 +145,7 @@ def assess(plan,allow_lossy=False,timeout=30,optimizer=bounded_optimize):
     for group in groups.values():
         for g in group.values():
             g["sample_savings_percent"]=round(100*g["potential_saved_bytes"]/max(1,g["selected_bytes"]),2)
-    return {"modes":groups,"sample_objects":len(plan),
+    return {"modes":groups,"strata":strata,"sample_objects":len(plan),
             "warning":"Sample only; modes are alternative estimates, not additive. Errors and skips count as zero savings. No production savings realized."}
 
 def main():
